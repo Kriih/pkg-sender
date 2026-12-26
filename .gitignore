@@ -1,0 +1,14 @@
+# Datos que la app escribe mientras se usa (IP, carpetas agregadas, enviados, tareas)
+config.json
+tasks.json
+*.tmp
+
+# Python
+__pycache__/
+*.pyc
+
+# Estado interno de herramientas de diseño
+.taste-skill/
+
+# Capturas y respaldos locales de revisión
+review/

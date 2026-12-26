@@ -1,0 +1,1772 @@
+<!DOCTYPE html>
+<html lang="es" data-radius="sharp">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PS4 PKG Sender</title>
+  <meta name="description" content="Envía archivos .pkg de tu PC a la PS4 por red local con Remote Package Installer." />
+  <meta name="theme-color" content="#061535" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@300..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+  <!--
+    taste-skill (solo lo aplicable a una herramienta): paleta propia vía start.mjs brand
+    (azul profundo estilo consola, tinta blanca, acento #3b8cff), pareja "host" (Host Grotesk + JetBrains Mono),
+    radio sharp, capa de movimiento con los tiempos de motion.css (150/120/90 ms), foco visible y reduced-motion.
+  -->
+  <style>
+    :root {
+      --p-bg: #061535; --p-surface: #0c2152; --p-ink: #f2f5fb; --p-muted: #a7b5d4;
+      --p-accent: #3b8cff; --p-accent-ink: #061535;
+      --font-display: "Host Grotesk", system-ui, sans-serif;
+      --font-text: "Host Grotesk", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+      --line: rgba(255, 255, 255, 0.12);
+      --line-strong: rgba(255, 255, 255, 0.28);
+      --glass: rgba(255, 255, 255, 0.045);
+      --glass-hi: rgba(255, 255, 255, 0.085);
+      --ok: #5fd68a;
+      --warn: #ffc65c;
+      --danger: #ff8f8f;
+      --glow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 28px rgba(80, 150, 255, 0.35);
+
+      /* escala tipográfica: 5 tamaños */
+      --fs-xs: 0.78rem;   /* 12.5px etiquetas, meta */
+      --fs-sm: 0.875rem;  /* 14px texto */
+      --fs-md: 1rem;      /* 16px títulos de fila */
+      --fs-lg: 1.5rem;    /* 24px secciones */
+      --fs-xl: 2.25rem;   /* 36px título del envío y % */
+
+      --r: 4px;
+      --control-h: 40px;
+      --gutter: 32px;
+
+      --m-in: 150ms; --m-out: 120ms; --m-press: 90ms; --m-panel: 200ms;
+      --m-ease: cubic-bezier(.2, .8, .2, 1);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html { color-scheme: dark; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-text);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+      color: var(--p-ink);
+      background: var(--p-bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Fondo: degradado azul con ondas finas, estático */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(120% 80% at 85% -10%, #1a4fb0 0%, rgba(26, 79, 176, 0) 60%),
+        radial-gradient(90% 70% at -10% 110%, #0d3a8f 0%, rgba(13, 58, 143, 0) 55%),
+        linear-gradient(180deg, #0a2258 0%, var(--p-bg) 60%);
+    }
+    .backdrop svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 70vh; }
+
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 var(--gutter); }
+
+    .skip {
+      position: absolute; left: 12px; top: -60px; z-index: 50;
+      background: var(--p-ink); color: var(--p-bg); padding: 10px 14px; border-radius: var(--r);
+      font-weight: 600; text-decoration: none;
+    }
+    .skip:focus { top: 12px; }
+
+    /* ---------- Barra superior ---------- */
+    .statusbar {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(14px);
+      background: linear-gradient(180deg, rgba(6, 21, 53, 0.92), rgba(6, 21, 53, 0.6));
+      border-bottom: 1px solid var(--line);
+    }
+    .statusbar .wrap {
+      display: flex; align-items: center; gap: 28px; min-height: 64px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      font-family: var(--font-display); font-weight: 500; font-size: var(--fs-md); letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .brand img { width: 26px; height: 26px; border-radius: 6px; }
+
+    .tabs { display: flex; gap: 4px; height: 64px; }
+    .tab {
+      appearance: none; background: none; border: 0; color: var(--p-muted);
+      font: inherit; font-size: var(--fs-sm); font-weight: 500;
+      padding: 0 14px; height: 100%; cursor: pointer; position: relative;
+      transition: color var(--m-out) var(--m-ease);
+    }
+    .tab::after {
+      content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px;
+      background: var(--p-ink); transform: scaleX(0); transition: transform var(--m-panel) var(--m-ease);
+    }
+    .tab:hover { color: var(--p-ink); transition-duration: var(--m-in); }
+    .tab[aria-selected="true"] { color: var(--p-ink); }
+    .tab[aria-selected="true"]::after { transform: scaleX(1); }
+
+    .status-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+
+    .ps4-pill {
+      display: inline-flex; align-items: center; gap: 10px;
+      height: 36px; padding: 0 14px;
+      background: var(--glass); border: 1px solid var(--line); border-radius: 999px;
+      color: var(--p-ink); font: inherit; font-size: var(--fs-xs); font-weight: 500; cursor: pointer;
+      transition: background-color var(--m-out) var(--m-ease), border-color var(--m-out) var(--m-ease);
+    }
+    .ps4-pill:hover { background: var(--glass-hi); border-color: var(--line-strong); transition-duration: var(--m-in); }
+    .ps4-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-muted); }
+    .ps4-pill.online .dot { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .ps4-pill.warn .dot { background: var(--warn); box-shadow: 0 0 10px rgba(255, 198, 92, 0.55); }
+    .ps4-pill.offline .dot { background: var(--danger); }
+    .ps4-pill .chev { width: 10px; height: 10px; transition: transform var(--m-panel) var(--m-ease); }
+    .ps4-pill[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+    /* ---------- Panel de conexión (plegable) ---------- */
+    .connection {
+      border-bottom: 1px solid var(--line);
+      background: rgba(6, 21, 53, 0.7);
+      backdrop-filter: blur(14px);
+    }
+    .connection[hidden] { display: none; }
+    .connection .wrap { padding-top: 22px; padding-bottom: 24px; }
+    .connection-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; gap: 12px; align-items: end;
+    }
+    .connection-info { margin: 12px 0 0; color: var(--p-muted); font-size: var(--fs-xs); }
+
+    /* ---------- Diagnóstico de conexión ---------- */
+    .diag-banner {
+      margin-bottom: 28px; padding: 16px 20px;
+      border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r);
+      background: linear-gradient(135deg, rgba(255, 198, 92, 0.08), rgba(255, 255, 255, 0.03) 65%);
+    }
+    .diag-banner.is-error {
+      border-left-color: var(--danger);
+      background: linear-gradient(135deg, rgba(255, 143, 143, 0.09), rgba(255, 255, 255, 0.03) 65%);
+    }
+    .diag-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+    .diag-copy { min-width: 0; flex: 1 1 360px; }
+    .diag-title { margin: 0; font-size: var(--fs-md); font-weight: 500; color: var(--p-ink); }
+    .diag-hint { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--p-muted); max-width: 72ch; }
+    .diag-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .conn-diag {
+      margin-top: 14px; padding: 12px 14px;
+      border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: var(--r);
+      background: rgba(0, 0, 0, 0.18); font-size: var(--fs-xs);
+    }
+    .conn-diag.is-warn { border-left-color: var(--warn); }
+    .conn-diag.is-error { border-left-color: var(--danger); }
+    .conn-diag-title { font-weight: 500; color: var(--p-ink); }
+    .conn-diag-hint { color: var(--p-muted); margin-top: 2px; }
+
+    .diag-tech { margin-top: 10px; font-size: var(--fs-xs); color: var(--p-muted); }
+    .diag-tech summary {
+      cursor: pointer; user-select: none; color: var(--p-muted); display: inline-flex; align-items: center; gap: 6px;
+      transition: color var(--m-out) var(--m-ease);
+    }
+    .diag-tech summary:hover { color: var(--p-ink); }
+    .diag-kv {
+      margin: 8px 0 0; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--r); background: rgba(0, 0, 0, 0.25);
+      display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px;
+      font-family: var(--font-mono); font-size: 0.76rem;
+    }
+    .diag-kv dt { color: var(--p-muted); }
+    .diag-kv dd { margin: 0; color: var(--p-ink); overflow-wrap: anywhere; }
+
+    /* ---------- Controles ---------- */
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .field label { font-size: var(--fs-xs); color: var(--p-muted); font-weight: 500; }
+    input[type="text"], input[type="number"], input[type="search"] {
+      height: var(--control-h); width: 100%;
+      padding: 0 12px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      color: var(--p-ink);
+      font: inherit; font-size: var(--fs-sm);
+      transition: border-color var(--m-out) var(--m-ease), background-color var(--m-out) var(--m-ease);
+    }
+    input.mono { font-family: var(--font-mono); font-size: 0.82rem; }
+    input::placeholder { color: #8e9dbf; }
+    input:hover { border-color: var(--line-strong); }
+    input:focus { outline: none; border-color: var(--p-ink); background: rgba(0, 0, 0, 0.3); }
+    input[type="number"] { -moz-appearance: textfield; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: var(--control-h); padding: 0 18px;
+      border-radius: var(--r); border: 1px solid var(--line-strong);
+      background: transparent; color: var(--p-ink);
+      font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap;
+      cursor: pointer;
+      transition: background-color var(--m-out) var(--m-ease), color var(--m-out) var(--m-ease),
+                  border-color var(--m-out) var(--m-ease), box-shadow var(--m-out) var(--m-ease),
+                  transform var(--m-press) var(--m-ease);
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--glass-hi); border-color: rgba(255, 255, 255, 0.5);
+      transition-duration: var(--m-in);
+    }
+    .btn--primary { background: var(--p-ink); color: var(--p-bg); border-color: var(--p-ink); }
+    .btn--primary:hover:not(:disabled) { background: color-mix(in oklab, var(--p-ink) 86%, var(--p-accent)); border-color: transparent; box-shadow: 0 0 22px rgba(120, 175, 255, 0.35); }
+    .btn--danger { color: var(--danger); border-color: rgba(255, 143, 143, 0.45); }
+    .btn--danger:hover:not(:disabled) { background: rgba(255, 143, 143, 0.12); border-color: var(--danger); }
+    .btn--quiet { border-color: transparent; color: var(--p-muted); padding: 0 12px; }
+    .btn--quiet:hover:not(:disabled) { color: var(--p-ink); }
+    .btn--sm { height: 32px; padding: 0 12px; font-size: var(--fs-xs); }
+    .btn:disabled { cursor: not-allowed; opacity: 0.5; }
+    .btn--primary:disabled { background: transparent; color: var(--p-muted); border-color: var(--line); opacity: 1; }
+    @media (hover: hover) and (pointer: fine) {
+      .btn:hover:not(:disabled) { transform: translateY(-1px); }
+      .btn:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+    }
+
+    :focus-visible { outline: 2px solid var(--p-ink); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(59, 140, 255, 0.35); }
+    .tab:focus-visible { outline-offset: -6px; }
+
+    /* ---------- Secciones ---------- */
+    main.wrap { padding-top: 40px; padding-bottom: 80px; }
+    .tab-panel[hidden] { display: none; }
+    .section { margin-bottom: 48px; }
+    .section-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+    .section-head h2 {
+      margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 300; letter-spacing: -0.02em;
+    }
+    .section-head .count { color: var(--p-muted); font-size: var(--fs-md); font-weight: 300; font-variant-numeric: tabular-nums; }
+    .section-head .spacer { flex: 1; }
+
+    /* ---------- Enviando ahora ---------- */
+    .now-list { display: flex; flex-direction: column; gap: 14px; }
+    .now-item {
+      padding: 24px; border: 1px solid var(--line); border-radius: var(--r);
+      background: linear-gradient(135deg, rgba(59, 140, 255, 0.14), rgba(255, 255, 255, 0.03) 60%);
+    }
+    .now-item.is-compact { padding: 14px 18px; background: var(--glass); }
+    .now-item.is-compact .now-title, .now-item.is-compact .now-pct { font-size: 1.25rem; font-weight: 400; letter-spacing: -0.015em; }
+    .now-item.is-compact .bar { margin-top: 10px; height: 3px; }
+    .now-item.is-compact .now-foot { margin-top: 8px; }
+    .now-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+    .now-title {
+      margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--fs-xl);
+      letter-spacing: -0.03em; line-height: 1.1; overflow-wrap: anywhere;
+    }
+    .now-pct {
+      font-family: var(--font-display); font-weight: 300; font-size: var(--fs-xl); line-height: 1.1;
+      font-variant-numeric: tabular-nums; letter-spacing: -0.03em; white-space: nowrap;
+    }
+    .bar { margin-top: 18px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+    .bar-fill {
+      height: 100%; width: 0; border-radius: inherit;
+      background: linear-gradient(90deg, #2f7bff, #8cc4ff);
+      box-shadow: 0 0 12px rgba(120, 180, 255, 0.6);
+      transition: width 600ms var(--m-ease);
+    }
+    .is-done .bar-fill { background: var(--ok); box-shadow: none; }
+    .now-foot { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .now-status { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+    .now-status .sep { color: var(--p-muted); margin: 0 6px; }
+    .now-status .soft { color: var(--p-muted); }
+    .now-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .now-note { margin: 10px 0 0; color: var(--p-muted); font-size: var(--fs-xs); }
+
+    /* ---------- Biblioteca ---------- */
+    .search { flex: 0 1 240px; align-self: center; }
+    .section-head .btn-plus { align-self: center; }
+    .btn-plus { width: var(--control-h); padding: 0; }
+    .btn-plus svg { width: 16px; height: 16px; }
+    .lib-group + .lib-group { margin-top: 28px; }
+    .lib-group-title { margin: 0 0 10px; font-size: var(--fs-xs); font-weight: 500; color: var(--p-muted); letter-spacing: 0.06em; text-transform: uppercase; }
+    .file-meta .where { opacity: 0.75; }
+
+    /* Carpetas (panel de la PS4) */
+    .folders-box { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .folders-title { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--p-muted); }
+    .folder-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 2px; max-width: 640px; }
+    .folder-item { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+    .folder-item .path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .folder-item .missing { color: var(--danger); font-size: var(--fs-xs); white-space: nowrap; }
+    .folder-item .fixed { color: var(--p-muted); font-size: var(--fs-xs); }
+    .folder-add { display: flex; gap: 8px; max-width: 640px; }
+
+    /* Ventana del + */
+    .add-dialog { width: min(520px, calc(100vw - 32px)); max-width: none; }
+    .add-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .add-head h2 { margin: 0; }
+    .drop-zone {
+      display: grid; justify-items: center; gap: 4px; padding: 40px 20px; text-align: center; cursor: pointer;
+      border: 1.5px dashed var(--line-strong); border-radius: var(--r); color: var(--p-muted);
+      transition: border-color var(--m-out) var(--m-ease), background-color var(--m-out) var(--m-ease), color var(--m-out) var(--m-ease);
+    }
+    .drop-zone:hover, .drop-zone.is-over { border-color: var(--p-accent); background: rgba(59, 140, 255, 0.08); color: var(--p-ink); transition-duration: var(--m-in); }
+    .drop-zone svg { width: 28px; height: 28px; margin-bottom: 6px; }
+    .drop-main { color: var(--p-ink); font-size: var(--fs-md); }
+    .drop-sub { font-size: var(--fs-xs); }
+    .drop-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .drop-list:empty { display: none; }
+    .drop-list li { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); }
+    .drop-list .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .drop-list .st { color: var(--p-muted); white-space: nowrap; }
+    .drop-list .st.ok { color: var(--ok); }
+    .drop-list .st.err { color: var(--danger); }
+    .ask-dir { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+    .ask-dir label { color: var(--p-muted); font-size: var(--fs-sm); }
+    .dir-error { color: var(--danger); font-size: var(--fs-xs); margin: 0 0 12px; }
+    .dir-error:empty { display: none; }
+
+    .file-list { display: flex; flex-direction: column; gap: 6px; }
+    .file-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 18px; align-items: center;
+      padding: 12px 14px 12px 18px;
+      border: 1px solid transparent; border-radius: var(--r);
+      background: var(--glass);
+      transition: background-color var(--m-out) var(--m-ease), border-color var(--m-out) var(--m-ease), box-shadow var(--m-out) var(--m-ease);
+    }
+    .file-row:hover, .file-row:focus-within {
+      background: var(--glass-hi); border-color: rgba(255, 255, 255, 0.55); box-shadow: var(--glow);
+      transition-duration: var(--m-in);
+    }
+    .file-title { font-size: var(--fs-md); font-weight: 500; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-meta { margin: 3px 0 0; color: var(--p-muted); font-size: var(--fs-xs); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .file-meta .sep { opacity: 0.6; }
+    .file-progress { margin-top: 8px; height: 3px; max-width: 360px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+    .file-progress > div { height: 100%; background: var(--warn); transition: width 600ms var(--m-ease); }
+    .file-progress[hidden] { display: none; }
+    .file-size { color: var(--p-muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 84px; }
+    .file-row .btn { min-width: 104px; }
+    .file-row .row-more { min-width: 0; width: 32px; padding: 0; margin-left: -10px; font-size: 1.1rem; letter-spacing: 0.05em; }
+    .file-row.is-deleted > :not(.row-more) { opacity: 0.45; }
+    .file-row.is-deleted .state { color: var(--p-muted); }
+
+    /* Menú ⋯ */
+    .row-menu {
+      position: fixed; z-index: 60; min-width: 200px; padding: 4px; display: flex; flex-direction: column;
+      background: #0c2152; border: 1px solid var(--line-strong); border-radius: var(--r);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    }
+    .row-menu button {
+      appearance: none; background: none; border: 0; border-radius: 3px; padding: 8px 12px; text-align: left;
+      color: var(--p-ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+    }
+    .row-menu button:hover:not(:disabled), .row-menu button:focus-visible { background: var(--glass-hi); outline: none; box-shadow: none; }
+    .row-menu button.danger { color: var(--danger); }
+    .row-menu button:disabled { color: var(--p-muted); cursor: not-allowed; }
+    .row-menu .why { display: block; font-size: var(--fs-xs); color: var(--p-muted); }
+
+    .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+    .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .state.ready, .state.sent { color: var(--ok); }
+    .state.downloading { color: var(--warn); }
+    .state.sending { color: #8cc4ff; }
+    .state.paused, .state.incomplete { color: var(--danger); }
+
+    .empty { padding: 28px; text-align: center; color: var(--p-muted); border: 1px dashed var(--line); border-radius: var(--r); }
+
+
+    /* ---------- Guía ---------- */
+    .guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 640px; margin-bottom: 8px; }
+    .step { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 18px; padding: 28px 0; border-top: 1px solid var(--line); }
+    .step:first-of-type { border-top: 0; padding-top: 0; }
+    .step-num {
+      width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
+      border: 1px solid var(--line-strong); font-family: var(--font-display); font-weight: 300; font-size: var(--fs-md);
+    }
+    .step h2 { margin: 6px 0 10px; font-family: var(--font-display); font-weight: 400; font-size: 1.25rem; letter-spacing: -0.015em; }
+    .step p, .step li { color: var(--p-muted); max-width: 72ch; }
+    .step p strong, .step li strong { color: var(--p-ink); font-weight: 500; }
+    .step ol, .step ul { padding-left: 1.2rem; margin: 8px 0 0; }
+    .step li { margin-bottom: 8px; }
+    code { font-family: var(--font-mono); font-size: 0.84em; background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 3px; color: var(--p-ink); }
+
+    .code { margin: 14px 0 0; border: 1px solid var(--line); border-radius: var(--r); background: rgba(0, 0, 0, 0.28); }
+    .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line); color: var(--p-muted); font-size: var(--fs-xs); }
+    .code pre { margin: 0; padding: 14px; overflow-x: auto; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.6; color: #dbe7ff; }
+    .btn.copied { color: var(--ok); border-color: var(--ok); }
+    .note { margin-top: 16px; padding: 12px 16px; border-left: 2px solid var(--warn); background: rgba(255, 198, 92, 0.07); color: var(--p-muted); border-radius: 0 var(--r) var(--r) 0; }
+    .note strong { color: var(--p-ink); font-weight: 500; }
+
+    /* ---------- Avisos (arriba a la izquierda) ---------- */
+    .toasts { position: fixed; top: 80px; left: 24px; z-index: 40; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 48px)); pointer-events: none; }
+    .toast {
+      display: grid; grid-template-columns: 4px minmax(0, 1fr); gap: 12px; align-items: stretch;
+      padding: 12px 16px 12px 12px; border-radius: var(--r);
+      background: rgba(12, 33, 82, 0.95); border: 1px solid var(--line-strong);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); backdrop-filter: blur(12px);
+      font-size: var(--fs-sm); pointer-events: auto;
+      animation: toast-in 240ms var(--m-ease);
+    }
+    .toast::before { content: ""; border-radius: 2px; background: var(--p-accent); }
+    .toast.ok::before { background: var(--ok); }
+    .toast.error::before { background: var(--danger); }
+    @keyframes toast-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+    /* ---------- Diálogo de confirmación ---------- */
+    dialog {
+      border: 1px solid var(--line-strong); border-radius: var(--r); padding: 28px; max-width: 460px;
+      background: #0c2152; color: var(--p-ink); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+    }
+    dialog::backdrop { background: rgba(3, 10, 28, 0.7); backdrop-filter: blur(4px); }
+    dialog h2 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 400; font-size: 1.25rem; }
+    dialog p { margin: 0 0 22px; color: var(--p-muted); }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    @media (max-width: 900px) {
+      :root { --gutter: 20px; }
+      .connection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .file-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+      .file-size { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; }
+      .btn:hover, .btn:active { transform: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+
+  <div class="backdrop" aria-hidden="true">
+    <svg viewBox="0 0 1440 600" preserveAspectRatio="none">
+      <path d="M0 360 C 240 300 420 420 720 360 S 1200 260 1440 320" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="1.2"/>
+      <path d="M0 400 C 260 340 460 470 760 400 S 1220 300 1440 370" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
+      <path d="M0 440 C 280 390 500 500 800 440 S 1240 350 1440 420" fill="none" stroke="rgba(140,190,255,0.10)" stroke-width="1"/>
+      <path d="M0 330 C 220 270 400 380 700 330 S 1180 230 1440 280" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+      <path d="M0 600 L0 470 C 300 420 520 530 820 470 S 1260 380 1440 450 L1440 600 Z" fill="rgba(4,14,40,0.35)"/>
+    </svg>
+  </div>
+
+  <header class="statusbar">
+    <div class="wrap">
+      <div class="brand"><img src="/icon.svg" alt="" width="26" height="26" />PKG Sender</div>
+      <nav class="tabs" role="tablist" aria-label="Secciones">
+        <button class="tab" role="tab" id="tab-btn-sender" aria-controls="tab-sender" aria-selected="true" type="button">Enviar</button>
+        <button class="tab" role="tab" id="tab-btn-guide" aria-controls="tab-guide" aria-selected="false" tabindex="-1" type="button">Guía y USB</button>
+      </nav>
+      <div class="status-right">
+        <button id="ps4Pill" class="ps4-pill offline" type="button" aria-expanded="false" aria-controls="connection">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="ps4StatusText">Buscando PS4…</span>
+          <svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section id="connection" class="connection" aria-label="Conexión con la PS4" hidden>
+    <div class="wrap">
+      <div class="connection-grid">
+        <div class="field">
+          <label for="ps4Ip">IP de la PS4</label>
+          <input id="ps4Ip" class="mono" type="text" inputmode="decimal" placeholder="192.168.1.100" />
+        </div>
+        <div class="field">
+          <label for="rpiPort">Puerto de Remote Package Installer</label>
+          <input id="rpiPort" class="mono" type="number" placeholder="12800" />
+        </div>
+        <div class="field">
+          <label for="pcIp">IP de este PC</label>
+          <input id="pcIp" class="mono" type="text" inputmode="decimal" placeholder="192.168.1.10" />
+        </div>
+        <button id="btnPing" class="btn" type="button">Diagnosticar</button>
+        <button id="btnSaveConfig" class="btn btn--primary" type="button">Guardar conexión</button>
+      </div>
+      <div id="connDiag" class="conn-diag" hidden>
+        <div id="connDiagTitle" class="conn-diag-title"></div>
+        <div id="connDiagHint" class="conn-diag-hint"></div>
+        <details id="connDiagTech" class="diag-tech">
+          <summary>Ver detalle técnico</summary>
+          <dl id="connDiagKv" class="diag-kv"></dl>
+        </details>
+      </div>
+      <p id="serverInfo" class="connection-info"></p>
+
+      <div class="folders-box">
+        <h3 class="folders-title">Carpetas de la biblioteca</h3>
+        <ul id="folderList" class="folder-list"></ul>
+        <div class="folder-add">
+          <label for="folderInput" class="sr-only">Ruta de otra carpeta</label>
+          <input id="folderInput" class="mono" type="text" placeholder="/ruta/a/otra/carpeta" />
+          <button id="btnAddFolder" class="btn" type="button">Agregar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main id="main" class="wrap">
+    <!-- ==================== ENVIAR ==================== -->
+    <div id="tab-sender" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-sender">
+      <section id="diagBanner" class="diag-banner" role="status" aria-live="polite" hidden>
+        <div class="diag-head">
+          <div class="diag-copy">
+            <h2 id="diagBannerTitle" class="diag-title"></h2>
+            <p id="diagBannerHint" class="diag-hint"></p>
+          </div>
+          <div class="diag-actions">
+            <button id="btnBannerRetry" class="btn btn--sm" type="button">Reintentar</button>
+            <button id="btnBannerConn" class="btn btn--sm btn--quiet" type="button">Ajustar IP</button>
+          </div>
+        </div>
+        <details id="diagBannerTech" class="diag-tech">
+          <summary>Ver detalle técnico</summary>
+          <dl id="diagBannerKv" class="diag-kv"></dl>
+        </details>
+      </section>
+
+      <section id="nowSection" class="section" aria-labelledby="now-heading" hidden>
+        <div class="section-head">
+          <h2 id="now-heading">Enviando ahora</h2>
+          <span id="taskCount" class="count"></span>
+        </div>
+        <div id="nowList" class="now-list" aria-live="off"></div>
+      </section>
+
+      <section class="section" aria-labelledby="lib-heading">
+        <div class="section-head">
+          <h2 id="lib-heading">Biblioteca</h2>
+          <span id="fileCount" class="count"></span>
+          <span class="spacer"></span>
+          <div id="searchBox" class="search" hidden>
+            <label for="searchInput" class="sr-only">Filtrar por nombre</label>
+            <input id="searchInput" type="search" placeholder="Filtrar por nombre" />
+          </div>
+          <button id="btnAdd" class="btn btn-plus" type="button" aria-haspopup="dialog" aria-controls="addDialog" title="Enviar .pkg a la PS4">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="sr-only">Enviar .pkg a la PS4</span>
+          </button>
+        </div>
+        <p id="dirError" class="dir-error" role="alert"></p>
+
+        <div id="pendingGroup" class="lib-group" hidden>
+          <h3 id="pendingTitle" class="lib-group-title">Por enviar</h3>
+          <div id="pendingList" class="file-list"></div>
+        </div>
+        <div id="sentGroup" class="lib-group" hidden>
+          <h3 class="lib-group-title">Enviados</h3>
+          <div id="sentList" class="file-list"></div>
+        </div>
+        <div id="libEmpty" class="empty">Cargando archivos…</div>
+      </section>
+    </div>
+
+    <!-- ==================== GUIA ==================== -->
+    <div id="tab-guide" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-guide" hidden>
+      <section class="step">
+        <span class="step-num" aria-hidden="true">1</span>
+        <div>
+          <h2>Enviar desde la terminal</h2>
+          <p>La PS4 descarga el <code>.pkg</code> por partes: pide cabeceras <code>Range</code> (<code>206 Partial Content</code>) y peticiones <code>HEAD</code>. Por eso <code>python3 -m http.server</code> no sirve, y el servidor de esta app sí. Con estos comandos puedes comprobarlo o enviar sin abrir el panel; usan las IP de la conexión guardada.</p>
+          <div class="guide-grid">
+            <div class="field">
+              <label for="guidePkgName">Archivo .pkg de ejemplo</label>
+              <input id="guidePkgName" class="mono" type="text" value="DawnStation-v01.49.pkg" />
+            </div>
+            <div class="field">
+              <label for="guideTaskId">Task ID</label>
+              <input id="guideTaskId" class="mono" type="number" value="17" />
+            </div>
+          </div>
+          <div class="code">
+            <div class="code-head"><span>Comprobar que el servidor responde 206 Partial Content</span><button class="btn btn--sm" type="button" data-copy="guideCmdVerify">Copiar</button></div>
+            <pre id="guideCmdVerify"></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span>Enviar un .pkg con Remote Package Installer</span><button class="btn btn--sm" type="button" data-copy="guideCmdSend">Copiar</button></div>
+            <pre id="guideCmdSend"></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span>Ver progreso, pausar, reanudar o cancelar</span><button class="btn btn--sm" type="button" data-copy="guideCmdProgress">Copiar</button></div>
+            <pre id="guideCmdProgress"></pre>
+          </div>
+          <div class="note"><strong>Importante:</strong> deja abierta la app Remote Package Installer en la PS4 mientras envías, y no apagues este PC hasta que la consola avise de que el juego está listo para usar.</div>
+        </div>
+      </section>
+
+      <section class="step">
+        <span class="step-num" aria-hidden="true">2</span>
+        <div>
+          <h2>Instalar desde un pendrive USB</h2>
+          <ol>
+            <li>Formatea el pendrive con tabla de particiones <strong>MBR</strong> (<code>dos</code>) y sistema de archivos <strong>exFAT</strong>, que admite archivos de más de 4 GB. Evita GPT si la consola no lo reconoce.</li>
+            <li>Copia los <code>.pkg</code> en la <strong>raíz</strong> del pendrive (por ejemplo <code>/run/media/&lt;usuario&gt;/PS4/</code>) y expúlsalo de forma segura.</li>
+            <li>Conecta el pendrive a la PS4 con GoldHEN activo y abre <strong>GoldHEN → Package Installer</strong> (o Ajustes → GoldHEN → Debug Settings → Package Installer).</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="step">
+        <span class="step-num" aria-hidden="true">3</span>
+        <div>
+          <h2>Si algo falla</h2>
+          <ul>
+            <li><strong>La PS4 no responde en el puerto 12800:</strong> comprueba que Remote Package Installer está abierto en pantalla y que la IP de la consola no cambió.</li>
+            <li><strong>El envío se queda en 0 %:</strong> revisa que el firewall no bloquee el puerto <code>8088</code> y que la IP de este PC siga siendo la misma en el router.</li>
+            <li><strong>Nombres con espacios o corchetes:</strong> el panel y estos comandos ya los codifican (<code>%20</code>, <code>%5B</code>, <code>%5D</code>).</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toastWrap" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog id="addDialog" class="add-dialog" aria-labelledby="addTitle">
+    <div class="add-head">
+      <h2 id="addTitle">Enviar a la PS4</h2>
+      <button id="addClose" class="btn btn--quiet btn--sm" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-describedby="dropSub">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+      <span class="drop-main">Suelta aquí tus .pkg</span>
+      <span id="dropSub" class="drop-sub">o haz clic para elegirlos</span>
+    </div>
+    <input id="fileInput" type="file" accept=".pkg" multiple hidden />
+    <ul id="dropList" class="drop-list"></ul>
+    <form id="askDir" class="ask-dir" hidden>
+      <label id="askDirText" for="askDirInput"></label>
+      <div class="folder-add">
+        <input id="askDirInput" class="mono" type="text" placeholder="/ruta/a/tus/juegos" />
+        <button class="btn btn--primary" type="submit">Enviar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">¿Cancelar la instalación?</h2>
+    <p id="confirmText"></p>
+    <div class="dialog-actions">
+      <button id="confirmNo" class="btn" type="button" autofocus>Seguir instalando</button>
+      <button id="confirmYes" class="btn btn--danger" type="button">Cancelar instalación</button>
+    </div>
+  </dialog>
+
+  <script>
+    const state = {
+      config: null,
+      presets: [],
+      port: 8088,
+      files: [],
+      tasks: [],
+      localTransfers: [],
+      externalTransfers: [],
+      prevActiveTransfers: new Map(),
+      tasksInFlight: false,
+      tasksTimer: null,
+      dirId: '',
+      dirs: [],          // carpetas de la biblioteca: { path, label, fixed, exists, error }
+      sent: {},          // ruta real -> { size, sent_at }  (config.json → "sent"); marcas de esta sesión
+      sending: new Set(),
+      ps4Diag: null,
+      diagInFlight: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const el = {
+      ps4Pill: $('ps4Pill'), ps4StatusText: $('ps4StatusText'), connection: $('connection'),
+      serverInfo: $('serverInfo'), ps4Ip: $('ps4Ip'), rpiPort: $('rpiPort'), pcIp: $('pcIp'),
+      btnSaveConfig: $('btnSaveConfig'), btnPing: $('btnPing'),
+      connDiag: $('connDiag'), connDiagTitle: $('connDiagTitle'), connDiagHint: $('connDiagHint'), connDiagKv: $('connDiagKv'),
+      diagBanner: $('diagBanner'), diagBannerTitle: $('diagBannerTitle'), diagBannerHint: $('diagBannerHint'), diagBannerKv: $('diagBannerKv'),
+      btnBannerRetry: $('btnBannerRetry'), btnBannerConn: $('btnBannerConn'),
+      folderList: $('folderList'), folderInput: $('folderInput'), btnAddFolder: $('btnAddFolder'),
+      searchInput: $('searchInput'), searchBox: $('searchBox'),
+      dirError: $('dirError'), fileCount: $('fileCount'),
+      pendingGroup: $('pendingGroup'), pendingTitle: $('pendingTitle'), pendingList: $('pendingList'),
+      sentGroup: $('sentGroup'), sentList: $('sentList'), libEmpty: $('libEmpty'),
+      btnAdd: $('btnAdd'), addDialog: $('addDialog'), addClose: $('addClose'), dropZone: $('dropZone'),
+      fileInput: $('fileInput'), dropList: $('dropList'), askDir: $('askDir'), askDirText: $('askDirText'), askDirInput: $('askDirInput'),
+      taskCount: $('taskCount'), nowList: $('nowList'), nowSection: $('nowSection'), toastWrap: $('toastWrap'),
+      guidePkgName: $('guidePkgName'), guideTaskId: $('guideTaskId'),
+      guideCmdVerify: $('guideCmdVerify'), guideCmdSend: $('guideCmdSend'), guideCmdProgress: $('guideCmdProgress'),
+      confirmDialog: $('confirmDialog'), confirmText: $('confirmText'), confirmYes: $('confirmYes'), confirmNo: $('confirmNo'),
+    };
+
+    /* ---------------- utilidades ---------------- */
+    const nf1 = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const nf2 = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let idx = 0;
+      let val = bytes;
+      while (val >= 1024 && idx < units.length - 1) { val /= 1024; idx++; }
+      return `${idx >= 2 ? nf2.format(val) : Math.round(val)} ${units[idx]}`;
+    }
+
+    function formatSpeed(bps) {
+      if (bps == null || !Number.isFinite(bps) || bps <= 0) return null;
+      return `${formatBytes(bps)}/s`;
+    }
+
+    function formatDuration(sec) {
+      if (sec == null || !Number.isFinite(sec) || sec < 0) return null;
+      const s = Math.round(sec);
+      if (s < 60) return `${s} s`;
+      const m = Math.floor(s / 60);
+      if (m < 60) return `${m} min`;
+      const h = Math.floor(m / 60);
+      return `${h} h ${m % 60} min`;
+    }
+
+    function formatClock(date) {
+      return date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function pctText(p) { return `${nf1.format(Math.max(0, Math.min(100, p)))} %`; }
+
+    /* Nombre legible a partir del nombre del archivo: no inventa nada, solo separa las piezas. */
+    const REGIONS = { USA: 'USA', US: 'USA', EUR: 'EUR', EU: 'EUR', UK: 'UK', JPN: 'JPN', JP: 'JPN', ASIA: 'ASIA', ASA: 'ASIA' };
+    const DROP = /^(game|base|ps4|pkg|full|fake|update|patch|dlc|addon|backport|repack)$/i;
+    function parseName(filename) {
+      let s = filename.replace(/\.pkg$/i, '');
+      const id = (s.match(/[A-Z]{4}\d{5}/) || [])[0] || '';
+      const fw = (s.match(/\((\d{1,2}\.\d{2})\+?\)/) || [])[1] || '';
+      const version = (s.match(/\b[vV](\d+(?:\.\d+)+)/) || [])[1] || '';
+      let kind = '';
+      if (/\b(update|patch)\b/i.test(s.replace(/[._-]/g, ' '))) kind = 'Actualización';
+      else if (/\bdlc\b/i.test(s.replace(/[._-]/g, ' '))) kind = 'DLC';
+      s = s.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/\b[vV]\d+(?:\.\d+)+/g, ' ');
+      let region = '';
+      const words = s.split(/[\s._-]+/).filter(Boolean).filter((w) => {
+        if (/^[A-Z]{4}\d{5}$/.test(w)) return false;
+        if (REGIONS[w.toUpperCase()] && w === w.toUpperCase()) { region = region || REGIONS[w.toUpperCase()]; return false; }
+        return !DROP.test(w);
+      });
+      const title = words.join(' ').trim() || filename.replace(/\.pkg$/i, '');
+      const initials = (words.length >= 2 ? words[0][0] + words[1][0] : title.slice(0, 2)).toUpperCase();
+      const tags = [id, region, kind, version ? `v${version}` : '', fw ? `FW ${fw}+` : ''].filter(Boolean);
+      return { title, initials, tags };
+    }
+
+    function make(tag, className, text) {
+      const n = document.createElement(tag);
+      if (className) n.className = className;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+
+    function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+    function toast(msg, type = 'info') {
+      const div = make('div', `toast ${type}`);
+      div.setAttribute('role', type === 'error' ? 'alert' : 'status');
+      div.appendChild(make('span', '', msg));
+      el.toastWrap.appendChild(div);
+      setTimeout(() => div.remove(), 5000);
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return res.json();
+    }
+
+    function rpiPortValue() { return Number(el.rpiPort.value) || 12800; }
+
+    /* ---------------- pestañas ---------------- */
+    const tabs = [...document.querySelectorAll('.tab')];
+    function selectTab(btn, focus = false) {
+      tabs.forEach((b) => {
+        const on = b === btn;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+        $(b.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (focus) btn.focus();
+      if (btn.id === 'tab-btn-guide') updateGuideCommands();
+    }
+    tabs.forEach((btn, i) => {
+      btn.addEventListener('click', () => selectTab(btn));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          selectTab(tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
+        }
+      });
+    });
+
+    /* ---------------- conexión ---------------- */
+    function toggleConnection(open) {
+      const willOpen = open ?? el.connection.hidden;
+      el.connection.hidden = !willOpen;
+      el.ps4Pill.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) el.ps4Ip.focus();
+    }
+    el.ps4Pill.addEventListener('click', () => toggleConnection());
+
+    function setPs4Online(online) {
+      el.ps4Pill.classList.toggle('online', online);
+      el.ps4Pill.classList.toggle('warn', false);
+      el.ps4Pill.classList.toggle('offline', !online);
+      el.ps4StatusText.textContent = online ? 'PS4' : 'PS4 sin respuesta';
+      el.ps4Pill.title = `Remote Package Installer en ${el.ps4Ip.value}:${el.rpiPort.value}`;
+    }
+
+    function renderDiagKv(dl, diag) {
+      dl.replaceChildren();
+      const d = diag.details || {};
+      const rows = [
+        ['Destino', `${diag.ps4_ip || el.ps4Ip.value}:${diag.rpi_port || rpiPortValue()}`],
+        ['Estado', diag.state || 'desconocido'],
+      ];
+      if (d.ping_ok != null) {
+        rows.push(['Ping ICMP', d.ping_ok ? (d.ping_ms != null ? `OK (${d.ping_ms} ms)` : 'OK') : 'Sin respuesta']);
+      }
+      if (d.tcp_open != null) {
+        rows.push([
+          `TCP ${diag.rpi_port || rpiPortValue()}`,
+          d.tcp_open ? (d.tcp_ms != null ? `Abierto (${d.tcp_ms} ms)` : 'Abierto') : `Cerrado${d.tcp_error ? ` (${d.tcp_error})` : ''}`,
+        ]);
+      }
+      if (d.http_ok != null) {
+        rows.push([
+          'HTTP RPI',
+          d.http_ok
+            ? (d.http_ms != null ? `Responde (${d.http_ms} ms)` : 'Responde')
+            : (d.http_error || 'Sin respuesta'),
+        ]);
+      } else if (d.http_error) {
+        rows.push(['HTTP RPI', d.http_error]);
+      }
+      if (diag.checked_at) {
+        rows.push(['Comprobado', formatClock(new Date(diag.checked_at * 1000))]);
+      }
+      rows.forEach(([k, v]) => {
+        dl.appendChild(make('dt', '', k));
+        dl.appendChild(make('dd', '', String(v)));
+      });
+    }
+
+    function applyPs4Diag(diag) {
+      if (!diag) return;
+      state.ps4Diag = diag;
+      const isOk = Boolean(diag.ok);
+      const sev = diag.severity || (isOk ? 'ok' : 'error');
+
+      el.ps4Pill.classList.toggle('online', isOk);
+      el.ps4Pill.classList.toggle('warn', !isOk && sev === 'warn');
+      el.ps4Pill.classList.toggle('offline', !isOk && sev !== 'warn');
+      setText(el.ps4StatusText, diag.pill_label || (isOk ? 'PS4' : 'PS4 sin respuesta'));
+      el.ps4Pill.title = diag.title || `Remote Package Installer en ${el.ps4Ip.value}:${el.rpiPort.value}`;
+
+      // Panel desplegable de conexión: siempre muestra el último resultado
+      el.connDiag.hidden = false;
+      el.connDiag.classList.toggle('is-warn', !isOk && sev === 'warn');
+      el.connDiag.classList.toggle('is-error', !isOk && sev !== 'warn');
+      setText(el.connDiagTitle, diag.title || '');
+      setText(el.connDiagHint, diag.hint || '');
+      renderDiagKv(el.connDiagKv, diag);
+
+      // Aviso contextual en el panel principal: solo aparece cuando hay un problema
+      el.diagBanner.hidden = isOk;
+      if (!isOk) {
+        el.diagBanner.classList.toggle('is-error', sev === 'error');
+        setText(el.diagBannerTitle, diag.title || 'La PS4 no responde');
+        setText(el.diagBannerHint, diag.hint || '');
+        renderDiagKv(el.diagBannerKv, diag);
+      }
+    }
+
+    function setServerInfo(pcIp) {
+      el.serverInfo.textContent = `La PS4 descarga los archivos desde http://${pcIp}:${state.port}`;
+    }
+
+
+    /* ---------------- copiar comandos ---------------- */
+    document.querySelectorAll('button[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = $(btn.dataset.copy);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          btn.textContent = 'Copiado';
+          btn.classList.add('copied');
+          setTimeout(() => { btn.textContent = 'Copiar'; btn.classList.remove('copied'); }, 1400);
+        } catch {
+          toast('No se pudo copiar al portapapeles.', 'error');
+        }
+      });
+    });
+
+    function updateGuideCommands() {
+      const pcIp = el.pcIp.value.trim() || '192.168.1.10';
+      const ps4Ip = el.ps4Ip.value.trim() || '192.168.1.100';
+      const rpiPort = rpiPortValue();
+      const pkgName = el.guidePkgName.value.trim() || 'DawnStation-v01.49.pkg';
+      const taskId = Number(el.guideTaskId.value) || 17;
+      const dirId = state.dirId || '<dir_id>';
+      const pkgUrl = `http://${pcIp}:${state.port}/pkg/${dirId}/${encodeURIComponent(pkgName)}`;
+
+      el.guideCmdVerify.textContent = `curl -sI -r 0-15 --max-time 3 "${pkgUrl}"`;
+      el.guideCmdSend.textContent =
+        `curl -sS --max-time 15 'http://${ps4Ip}:${rpiPort}/api/install' \\\n` +
+        `  --data '{"type":"direct","packages":["${pkgUrl}"]}'`;
+      el.guideCmdProgress.textContent =
+        `# Progreso\n` +
+        `curl -sS 'http://${ps4Ip}:${rpiPort}/api/get_task_progress' --data '{"task_id":${taskId}}'\n\n` +
+        `# Pausar / Reanudar / Cancelar\n` +
+        `curl -sS 'http://${ps4Ip}:${rpiPort}/api/pause_task'  --data '{"task_id":${taskId}}'\n` +
+        `curl -sS 'http://${ps4Ip}:${rpiPort}/api/resume_task' --data '{"task_id":${taskId}}'\n` +
+        `curl -sS 'http://${ps4Ip}:${rpiPort}/api/remove_task' --data '{"task_id":${taskId}}'`;
+    }
+
+    /* ---------------- carpetas (panel de la PS4) ---------------- */
+    function renderFolders() {
+      const key = JSON.stringify(state.dirs.map((d) => [d.path, d.exists]));
+      if (el.folderList.dataset.key === key) return;
+      el.folderList.dataset.key = key;
+      el.folderList.replaceChildren();
+      state.dirs.forEach((d) => {
+        const li = make('li', 'folder-item');
+        const path = make('span', 'path', d.path);
+        path.title = d.path;
+        li.appendChild(path);
+        if (d.exists === false) li.appendChild(make('span', 'missing', 'No existe'));
+        if (d.fixed) {
+          li.appendChild(make('span', 'fixed', 'Fija'));
+        } else {
+          const rm = make('button', 'btn btn--quiet btn--sm', '✕');
+          rm.type = 'button';
+          rm.setAttribute('aria-label', `Quitar ${d.path}`);
+          rm.title = 'Quitar de la biblioteca';
+          rm.addEventListener('click', () => changeFolder('remove', d.path));
+          li.appendChild(rm);
+        }
+        el.folderList.appendChild(li);
+      });
+    }
+
+    async function changeFolder(action, path) {
+      if (!path) return;
+      try {
+        const data = await postJson('/api/folders', { action, path });
+        if (!data.ok) { toast(data.error || 'No se pudo cambiar la carpeta.', 'error'); return; }
+        if (action === 'add') el.folderInput.value = '';
+        await loadFiles();
+      } catch (err) {
+        toast(`Error: ${err.message}`, 'error');
+      }
+    }
+
+    /* ---------------- API ---------------- */
+    async function loadStatus() {
+      const data = await (await fetch('/api/status', { cache: 'no-store' })).json();
+      state.config = data.config;
+      state.presets = data.presets || [];
+      state.port = data.port;
+      state.sent = (data.config && data.config.sent) || {};
+      el.ps4Ip.value = data.config.ps4_ip;
+      el.rpiPort.value = data.config.rpi_port;
+      el.pcIp.value = data.config.pc_ip;
+      setServerInfo(data.config.pc_ip);
+      if (data.ps4_diag) {
+        applyPs4Diag(data.ps4_diag);
+        if (data.ps4_diag.state === 'ps4_unreachable') toggleConnection(true);
+      } else {
+        setPs4Online(data.ps4_online);
+        if (!data.ps4_online) toggleConnection(true);
+      }
+      updateGuideCommands();
+    }
+
+    async function saveConfig(silent = false) {
+      const data = await postJson('/api/config', {
+        ps4_ip: el.ps4Ip.value.trim(),
+        rpi_port: rpiPortValue(),
+        pc_ip: el.pcIp.value.trim(),
+      });
+      if (data.ok) {
+        state.config = data.config;
+        setServerInfo(data.config.pc_ip);
+        if (data.ps4_diag) applyPs4Diag(data.ps4_diag);
+        else setPs4Online(data.ps4_online);
+        updateGuideCommands();
+        if (!silent) {
+          const msg = data.ps4_diag ? data.ps4_diag.title : (data.ps4_online ? 'Conexión guardada. La PS4 responde.' : 'Conexión guardada, pero la PS4 no responde.');
+          toast(data.ps4_online ? `Conexión guardada. ${msg}` : msg, data.ps4_online ? 'ok' : 'error');
+        }
+      }
+    }
+
+    async function pingPs4(showToast = true) {
+      if (state.diagInFlight) return;
+      state.diagInFlight = true;
+      el.btnPing.disabled = true;
+      el.btnBannerRetry.disabled = true;
+      setText(el.btnPing, 'Diagnosticando…');
+      setText(el.btnBannerRetry, 'Comprobando…');
+      try {
+        const data = await postJson('/api/ps4/diagnose', { ps4_ip: el.ps4Ip.value.trim(), rpi_port: rpiPortValue() });
+        if (data.diag) {
+          applyPs4Diag(data.diag);
+          if (showToast) toast(data.diag.title, data.diag.ok ? 'ok' : 'error');
+        } else {
+          setPs4Online(Boolean(data.ps4_online));
+          if (showToast) {
+            toast(
+              data.ps4_online ? 'La PS4 responde. Remote Package Installer está listo.' : 'La PS4 no responde. Abre Remote Package Installer en la consola.',
+              data.ps4_online ? 'ok' : 'error'
+            );
+          }
+        }
+      } catch (err) {
+        if (showToast) toast(`Error al diagnosticar: ${err.message}`, 'error');
+      } finally {
+        state.diagInFlight = false;
+        el.btnPing.disabled = false;
+        el.btnBannerRetry.disabled = false;
+        setText(el.btnPing, 'Diagnosticar');
+        setText(el.btnBannerRetry, 'Reintentar');
+      }
+    }
+
+    // Todas las carpetas de la biblioteca en una sola lista
+    async function loadFiles() {
+      const params = new URLSearchParams({ pc_ip: el.pcIp.value.trim() });
+      try {
+        const data = await (await fetch(`/api/library?${params}`, { cache: 'no-store' })).json();
+        setText(el.dirError, data.ok === false ? (data.error || '') : '');
+        state.dirs = data.dirs || [];
+        state.dirId = (state.dirs[0] && state.dirs[0].dir_id) || '';
+        state.files = data.files || [];
+        renderFolders();
+        renderFiles();
+        updateGuideCommands();
+      } catch (err) {
+        setText(el.dirError, `No se pudo leer la biblioteca: ${err.message}`);
+      }
+    }
+
+    /* ---------------- biblioteca (filas por clave: no se recrean) ---------------- */
+    const fileRows = new Map();
+
+    function activeTransferFor(f) {
+      return state.localTransfers.find((tr) => tr.active && (tr.path ? tr.path === f.path : tr.filename === f.name)) || null;
+    }
+
+    /* ---------------- enviados ---------------- */
+    function splitPath(full) {
+      const i = full.lastIndexOf('/');
+      return { dir: full.slice(0, i), filename: full.slice(i + 1) };
+    }
+
+    // Vale solo si el tamaño coincide: un archivo nuevo con el mismo nombre no hereda la marca
+    function isSent(f) {
+      if (f.sent) return true;
+      const rec = state.sent[f.path];
+      return Boolean(rec && (!rec.size || rec.size === f.size));
+    }
+
+    async function markSent(fullPath, size) {
+      if (!fullPath || state.sent[fullPath]) return;
+      state.sent[fullPath] = { size: size || 0, sent_at: Date.now() / 1000 };
+      if (state.files.length) renderFiles();
+      try {
+        await postJson('/api/sent', { ...splitPath(fullPath), size, sent: true });
+      } catch {
+        // si el servidor aún no conoce /api/sent, la marca queda solo en esta sesión
+      }
+    }
+
+    function buildFileRow(f) {
+      const info = parseName(f.name);
+      const row = make('div', 'file-row');
+      row.dataset.key = f.path;
+      const main = make('div');
+      const title = make('p', 'file-title', info.title);
+      title.title = f.name;
+      const meta = make('p', 'file-meta');
+      const stateEl = make('span', 'state');
+      meta.appendChild(stateEl);
+      const tagsEl = make('span');
+      meta.appendChild(tagsEl);
+      const whereEl = make('span', 'where');
+      meta.appendChild(whereEl);
+      const prog = make('div', 'file-progress');
+      const progFill = make('div');
+      prog.appendChild(progFill);
+      main.append(title, meta, prog);
+      const size = make('div', 'file-size');
+      const btn = make('button', 'btn btn--primary');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        const current = state.files.find((x) => x.path === f.path);
+        if (current) sendToPs4(current);
+      });
+      const more = make('button', 'btn btn--quiet btn--sm row-more', '⋯');
+      more.type = 'button';
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      more.setAttribute('aria-label', `Más opciones: ${info.title}`);
+      more.addEventListener('click', (e) => { e.stopPropagation(); openRowMenu(more, f.path); });
+      row.append(main, size, btn, more);
+      row._refs = { info, stateEl, tagsEl, whereEl, prog, progFill, size, btn };
+      return row;
+    }
+
+    /* ---------------- menú ⋯ de cada fila ---------------- */
+    const rowMenu = make('div', 'row-menu');
+    rowMenu.setAttribute('role', 'menu');
+    rowMenu.hidden = true;
+    document.body.appendChild(rowMenu);
+    let rowMenuAnchor = null;
+
+    function closeRowMenu() {
+      if (rowMenu.hidden) return;
+      rowMenu.hidden = true;
+      if (rowMenuAnchor) rowMenuAnchor.setAttribute('aria-expanded', 'false');
+      rowMenuAnchor = null;
+    }
+
+    function openRowMenu(anchor, path) {
+      const wasOpenHere = rowMenuAnchor === anchor;
+      closeRowMenu();
+      if (wasOpenHere) return;
+      const f = state.files.find((x) => x.path === path);
+      if (!f) return;
+      rowMenu.replaceChildren();
+      const add = (label, cls, onPick, why = '') => {
+        const item = make('button', cls, label);
+        item.type = 'button';
+        item.setAttribute('role', 'menuitem');
+        item.disabled = Boolean(why);
+        if (why) item.appendChild(make('span', 'why', why));
+        item.addEventListener('click', () => { closeRowMenu(); onPick(); });
+        rowMenu.appendChild(item);
+      };
+      if (f.state === 'deleted') {
+        add('Quitar de la biblioteca', '', () => forgetFile(f));
+      } else {
+        const busy = activeTransferFor(f) || state.sending.has(f.path);
+        add('Borrar del PC', 'danger', () => deleteFile(f), busy ? 'No se puede mientras se envía' : '');
+      }
+      const r = anchor.getBoundingClientRect();
+      rowMenu.style.top = `${r.bottom + 4}px`;
+      rowMenu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+      rowMenu.hidden = false;
+      rowMenuAnchor = anchor;
+      anchor.setAttribute('aria-expanded', 'true');
+      const first = rowMenu.querySelector('button:not(:disabled)');
+      if (first) first.focus();
+    }
+
+    document.addEventListener('click', (e) => { if (!rowMenu.contains(e.target)) closeRowMenu(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !rowMenu.hidden) { const a = rowMenuAnchor; closeRowMenu(); if (a) a.focus(); }
+    });
+    window.addEventListener('scroll', closeRowMenu, { passive: true });
+    window.addEventListener('resize', closeRowMenu);
+
+    async function deleteFile(f) {
+      const name = parseName(f.name).title;
+      const ok = await confirmAction({
+        title: '¿Borrar del PC?',
+        text: `Se borrará ${f.name} (${formatBytes(f.size)}) de ${f.dir}. No se puede deshacer.` +
+          (isSent(f) ? '' : ' Ojo: todavía no lo has enviado a la PS4, y desaparecerá de la lista.'),
+        yes: 'Borrar para siempre',
+        no: 'Conservar',
+      });
+      if (!ok) return;
+      try {
+        const data = await postJson('/api/delete', { path: f.path });
+        toast(data.ok ? `${name} se borró del PC.` : (data.error || 'No se pudo borrar.'), data.ok ? 'ok' : 'error');
+      } catch (err) {
+        toast(`Error: ${err.message}`, 'error');
+      }
+      loadFiles();
+    }
+
+    async function forgetFile(f) {
+      try {
+        const data = await postJson('/api/forget_file', { path: f.path });
+        if (!data.ok) { toast(data.error || 'No se pudo quitar.', 'error'); return; }
+        delete state.sent[f.path];
+      } catch (err) {
+        toast(`Error: ${err.message}`, 'error');
+      }
+      loadFiles();
+    }
+
+    function updateFileRow(row, f) {
+      const r = row._refs;
+      const tr = activeTransferFor(f);
+      const busy = state.sending.has(f.path);
+      // Solo se nombra el estado cuando impide enviar; «listo» lo dice el botón y «enviándose» la tarjeta de arriba
+      const gone = f.state === 'deleted';   // ya no está en el PC: se ve atenuado, sin botón de envío
+      const sent = (f.state === 'ready' || gone) && isSent(f);
+      let stateLabel = { downloading: 'Descargando', paused: 'Pausado', incomplete: 'Incompleto' }[f.state] || '';
+      if (stateLabel && f.progress != null) stateLabel += ` ${pctText(f.progress)}`;
+      if (sent || tr) stateLabel = '';   // el grupo «Enviados» o la tarjeta de arriba ya lo dicen
+      if (gone) stateLabel = f.reason || 'Borrado del PC';
+      row.classList.toggle('is-deleted', gone);
+      r.btn.style.visibility = gone ? 'hidden' : '';
+
+      r.stateEl.className = `state ${sent ? 'sent' : f.state}`;
+      setText(r.stateEl, stateLabel);
+      r.stateEl.hidden = !stateLabel;
+      r.stateEl.title = f.reason || '';
+      const tagText = r.info.tags.length ? `${stateLabel ? '· ' : ''}${r.info.tags.join(' · ')}` : '';
+      setText(r.tagsEl, tagText);
+      r.tagsEl.hidden = !tagText;
+      // Carpeta de origen, tenue, solo como referencia
+      setText(r.whereEl, `${stateLabel || tagText ? '· ' : ''}${f.dir_label || ''}`);
+      r.whereEl.title = f.dir || '';
+      setText(r.size, formatBytes(f.size));
+
+      const showProg = f.state !== 'ready' && !gone;
+      r.prog.hidden = !showProg;
+      if (showProg) r.progFill.style.width = `${f.progress != null ? f.progress : 100}%`;
+
+      let label;
+      let disabled;
+      if (tr) { label = 'Enviándose'; disabled = true; }
+      else if (busy) { label = 'Enviando…'; disabled = true; }
+      else { label = sent ? 'Reenviar' : 'Enviar'; disabled = !f.can_send; }
+      // Ya enviado: el botón pasa a secundario para que destaquen los pendientes
+      r.btn.classList.toggle('btn--primary', !(sent && !tr && !busy));
+      setText(r.btn, label);
+      r.btn.disabled = disabled;
+      r.btn.title = disabled ? (tr ? 'Este archivo ya se está enviando' : f.reason || '') : '';
+      r.btn.setAttribute('aria-label', tr ? `${r.info.title}: enviándose a la PS4` : `${label} ${r.info.title} a la PS4`);
+    }
+
+    function renderFiles() {
+      const q = el.searchInput.value.trim().toLowerCase();
+      const filtered = state.files.filter((f) => !q || f.name.toLowerCase().includes(q));
+      // El filtro solo aparece con muchos archivos; el contador, solo mientras se filtra
+      el.searchBox.hidden = state.files.length < 8 && !q;
+      setText(el.fileCount, q ? `${filtered.length} de ${state.files.length}` : '');
+
+      const keep = new Set(filtered.map((f) => f.path));
+      fileRows.forEach((row, key) => { if (!keep.has(key)) { row.remove(); fileRows.delete(key); } });
+
+      const pending = [];
+      const sent = [];
+      filtered.forEach((f) => {
+        let row = fileRows.get(f.path);
+        if (!row) { row = buildFileRow(f); fileRows.set(f.path, row); }
+        updateFileRow(row, f);
+        ((f.state === 'ready' || f.state === 'deleted') && isSent(f) ? sent : pending).push(f.path);
+      });
+
+      // Reordenar solo si el orden cambió (mover un nodo le quita el foco)
+      [[el.pendingList, pending], [el.sentList, sent]].forEach(([list, wanted]) => {
+        const current = [...list.children].map((n) => n.dataset.key);
+        if (current.join('\n') !== wanted.join('\n')) wanted.forEach((key) => list.appendChild(fileRows.get(key)));
+      });
+
+      el.pendingGroup.hidden = pending.length === 0;
+      el.sentGroup.hidden = sent.length === 0;
+      // El título «Por enviar» solo hace falta si también hay enviados debajo
+      el.pendingTitle.hidden = sent.length === 0;
+      el.libEmpty.hidden = filtered.length > 0;
+      setText(el.libEmpty, q ? 'Ningún archivo coincide con el filtro.' : 'No hay archivos .pkg en tus carpetas.');
+    }
+
+    async function sendToPs4(file) {
+      if (state.sending.has(file.path) || activeTransferFor(file)) return;
+      state.sending.add(file.path);
+      renderFiles();
+      try {
+        const data = await postJson('/api/ps4/install', {
+          dir: file.dir,
+          filename: file.name,
+          ps4_ip: el.ps4Ip.value.trim(),
+          rpi_port: rpiPortValue(),
+          pc_ip: el.pcIp.value.trim(),
+        });
+        if (data.ok) {
+          toast(`${parseName(file.name).title} se está enviando a la PS4.`, 'ok');
+          el.diagBanner.hidden = true;
+          setPs4Online(true);
+          await loadTasks();
+        } else {
+          if (data.diag) {
+            applyPs4Diag(data.diag);
+            toast(data.diag.title || data.error || 'No se pudo enviar el archivo a la PS4.', 'error');
+          } else {
+            toast(data.error || 'No se pudo enviar el archivo a la PS4.', 'error');
+          }
+        }
+      } catch (err) {
+        toast(`Error de red: ${err.message}`, 'error');
+      } finally {
+        state.sending.delete(file.path);
+        renderFiles();
+      }
+    }
+
+    /* ---------------- envíos ---------------- */
+    function applyLocalTransfers(nextLocal) {
+      const nextActiveIds = new Set(nextLocal.filter((t) => t.active).map((t) => t.id));
+      state.prevActiveTransfers.forEach((prev, id) => {
+        if (!nextActiveIds.has(id) && prev.percent >= 95) {
+          toast(`Transferencia completada: ${parseName(prev.filename).title}`, 'ok');
+        }
+        if (!nextActiveIds.has(id) && prev.percent >= 99) markSent(prev.path, prev.size);
+      });
+      state.prevActiveTransfers = new Map(nextLocal.filter((t) => t.active).map((t) => [t.id, t]));
+      state.localTransfers = nextLocal;
+
+      const primary = nextLocal.find((t) => t.active);
+      document.title = primary ? `${nf1.format(primary.percent)} % · ${parseName(primary.filename).title} — PS4 PKG Sender` : 'PS4 PKG Sender';
+    }
+
+    async function loadTasks() {
+      if (state.tasksInFlight) return;
+      state.tasksInFlight = true;
+      const params = new URLSearchParams({ ps4_ip: el.ps4Ip.value.trim(), rpi_port: String(rpiPortValue()), _t: String(Date.now()) });
+      try {
+        const data = await (await fetch(`/api/ps4/tasks?${params}`, { cache: 'no-store' })).json();
+        const nextLocal = data.local_transfers || [];
+        state.tasks = data.tasks || [];
+        state.externalTransfers = data.external_transfers || [];
+        state.lastRpiPollAt = Date.now();
+        applyLocalTransfers(nextLocal);
+        renderNow();
+        if (state.files.length > 0) renderFiles();
+      } catch {
+        // silencioso durante el sondeo
+      } finally {
+        state.tasksInFlight = false;
+      }
+    }
+
+    async function loadLocalTransfersOnly() {
+      if (state.tasksInFlight) return;
+      state.tasksInFlight = true;
+      const params = new URLSearchParams({ ps4_ip: el.ps4Ip.value.trim(), _t: String(Date.now()) });
+      try {
+        const data = await (await fetch(`/api/transfers?${params}`, { cache: 'no-store' })).json();
+        const nextLocal = data.transfers || [];
+        const matchedIds = new Set();
+        state.tasks.forEach((t) => {
+          const tPath = t.dir && t.filename ? `${t.dir}/${t.filename}` : '';
+          const match = nextLocal.find((tr) => (tPath && tr.path === tPath) || (t.filename && tr.filename === t.filename)) || null;
+          if (match) matchedIds.add(match.id);
+          t.local_transfer = match;
+        });
+        state.externalTransfers = nextLocal.filter((tr) => !matchedIds.has(tr.id));
+        applyLocalTransfers(nextLocal);
+        renderNow();
+        if (state.files.length > 0) renderFiles();
+      } catch {
+        // silencioso durante el sondeo
+      } finally {
+        state.tasksInFlight = false;
+      }
+    }
+
+    async function taskAction(taskId, action) {
+      try {
+        const data = await postJson('/api/ps4/task_action', { task_id: taskId, action, ps4_ip: el.ps4Ip.value.trim(), rpi_port: rpiPortValue() });
+        if (data.ok) {
+          const labels = { pause: 'Instalación pausada en la PS4.', resume: 'Instalación reanudada.', remove: 'Instalación cancelada en la PS4.', forget: 'Quitado de la lista.' };
+          toast(labels[action] || 'Hecho.', 'ok');
+          await loadTasks();
+        } else {
+          toast(data.error || 'La PS4 rechazó la acción.', 'error');
+        }
+      } catch (err) {
+        toast(`Error: ${err.message}`, 'error');
+      }
+    }
+
+    let confirmResolve = null;
+    // Diálogo de confirmación reutilizable: cambia título, texto y botones según la acción
+    function confirmAction({ title, text, yes, no }) {
+      setText($('confirmTitle'), title);
+      el.confirmText.textContent = text;
+      setText(el.confirmYes, yes);
+      setText(el.confirmNo, no);
+      el.confirmDialog.showModal();
+      return new Promise((resolve) => { confirmResolve = resolve; });
+    }
+
+    function confirmCancel(title) {
+      return confirmAction({
+        title: '¿Cancelar la instalación?',
+        text: `Se detendrá la instalación de ${title} en la PS4 y habrá que enviarla de nuevo desde el principio.`,
+        yes: 'Cancelar instalación',
+        no: 'Seguir instalando',
+      });
+    }
+    el.confirmYes.addEventListener('click', () => { el.confirmDialog.close('yes'); });
+    el.confirmNo.addEventListener('click', () => { el.confirmDialog.close('no'); });
+    el.confirmDialog.addEventListener('close', () => {
+      if (confirmResolve) confirmResolve(el.confirmDialog.returnValue === 'yes');
+      confirmResolve = null;
+      el.confirmDialog.returnValue = '';
+    });
+
+    /* Normaliza transferencias externas y tareas de RPI en una sola forma */
+    function collectNowItems() {
+      const items = [];
+      (state.externalTransfers || []).forEach((tr) => {
+        const pct = Number(tr.percent || 0);
+        items.push({
+          key: `ext:${tr.id}`, path: tr.path, filename: tr.filename, title: null, size: tr.size, transferred: tr.transferred, pct,
+          active: tr.active, done: !tr.active && pct >= 99.5, error: null,
+          speed: tr.active ? tr.speed_bps : null, eta: tr.active ? tr.eta_sec : null, task: null,
+          note: 'Para pausar o cancelar, usa la PS4.',
+        });
+      });
+      state.tasks.forEach((t) => {
+        const live = t.live || {};
+        const localTr = t.local_transfer || null;
+        const rpiValid = Boolean(t.live_ok && live.status !== 'fail' && Number(live.error || 0) === 0 && (live.length_total || live.length));
+        let length = Number(live.length_total || live.length || t.size || 0);
+        let transferred = Number(live.transferred_total || live.transferred || 0);
+        let restSec = live.rest_sec_total != null ? Number(live.rest_sec_total) : (live.rest_sec != null ? Number(live.rest_sec) : null);
+        let usingLocal = false;
+        if (localTr && (localTr.active || !rpiValid)) {
+          usingLocal = true;
+          length = Number(localTr.size || t.size || 0);
+          transferred = Number(localTr.transferred || 0);
+          restSec = localTr.eta_sec;
+        }
+        const pct = length > 0 ? Math.min(100, (transferred / length) * 100) : 0;
+        const done = usingLocal ? (!localTr.active && pct >= 99.5) : (rpiValid && length > 0 && transferred >= length);
+        const hasError = !rpiValid && !usingLocal;
+        items.push({
+          key: `task:${t.task_id}`, path: t.dir ? `${t.dir}/${t.filename}` : '', filename: t.filename, title: t.title && t.title !== t.filename ? t.title : null,
+          size: length, transferred, pct,
+          active: Boolean(localTr && localTr.active) || (rpiValid && !done),
+          done, error: hasError
+            ? ((live.error || live.error_code)
+              ? `La PS4 no devolvió progreso (${live.error || live.error_code}).`
+              : 'La PS4 no devolvió progreso: puede que haya terminado o que Remote Package Installer esté cerrado.')
+            : null,
+          speed: localTr && localTr.active ? localTr.speed_bps : null, eta: restSec, task: t,
+          note: usingLocal && !done ? 'Remote Package Installer está en segundo plano; el progreso viene de este PC.' : '',
+        });
+      });
+      return items;
+    }
+
+    const nowCards = new Map();
+
+    function buildNowCard(item) {
+      const info = parseName(item.filename);
+      const card = make('article', 'now-item');
+      const body = make('div');
+      const top = make('div', 'now-top');
+      const head = make('div');
+      const title = make('h3', 'now-title', item.title || info.title);
+      title.title = item.filename;
+      head.append(title);
+      const pct = make('div', 'now-pct');
+      top.append(head, pct);
+      const bar = make('div', 'bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-label', `Progreso de ${item.title || info.title}`);
+      const fill = make('div', 'bar-fill');
+      bar.appendChild(fill);
+      const foot = make('div', 'now-foot');
+      const status = make('div', 'now-status');
+      const actions = make('div', 'now-actions');
+      foot.append(status, actions);
+      const note = make('p', 'now-note');
+      body.append(top, bar, foot, note);
+      card.append(body);
+
+      const btns = {};
+      if (item.task) {
+        const id = item.task.task_id;
+        const name = item.title || info.title;
+        btns.pause = make('button', 'btn btn--sm', 'Pausar');
+        btns.pause.addEventListener('click', () => taskAction(id, 'pause'));
+        btns.resume = make('button', 'btn btn--sm', 'Reanudar');
+        btns.resume.addEventListener('click', () => taskAction(id, 'resume'));
+        btns.cancel = make('button', 'btn btn--sm btn--danger', 'Cancelar');
+        btns.cancel.addEventListener('click', async () => { if (await confirmCancel(name)) taskAction(id, 'remove'); });
+        btns.forget = make('button', 'btn btn--sm btn--quiet', 'Quitar de la lista');
+        btns.forget.addEventListener('click', () => taskAction(id, 'forget'));
+        Object.values(btns).forEach((b) => { b.type = 'button'; actions.appendChild(b); });
+      }
+      card._refs = { info, pct, bar, fill, status, note, btns };
+      return card;
+    }
+
+    function updateNowCard(card, item) {
+      const r = card._refs;
+      card.classList.toggle('is-done', item.done);
+      card.classList.toggle('is-compact', item.done || Boolean(item.error));
+      setText(r.pct, item.error ? '—' : pctText(item.done ? 100 : item.pct));
+      r.fill.style.width = `${item.done ? 100 : Math.min(100, item.pct).toFixed(2)}%`;
+      r.bar.setAttribute('aria-valuenow', (item.done ? 100 : item.pct).toFixed(1));
+
+      // Estado en una línea: lo importante primero
+      const parts = [];
+      if (item.done) parts.push(['', 'Completado']);
+      else if (item.error) parts.push(['soft', item.error]);
+      else {
+        const speed = formatSpeed(item.speed);
+        const eta = formatDuration(item.eta);
+        if (item.active && !speed && !eta) parts.push(['soft', 'Calculando…']);
+        if (eta) parts.push(['', `${eta} restantes`]);
+        if (speed) parts.push(['soft', speed]);
+      }
+      // El detalle queda a mano sin ocupar pantalla
+      r.status.title = item.done || item.error ? '' :
+        `${formatBytes(item.transferred)} de ${formatBytes(item.size)}` +
+        (item.eta > 0 ? ` · termina a las ${formatClock(new Date(Date.now() + item.eta * 1000))}` : '');
+      const key = JSON.stringify(parts);
+      if (r.status.dataset.key !== key) {
+        r.status.dataset.key = key;
+        r.status.replaceChildren();
+        parts.forEach(([cls, text], i) => {
+          if (i > 0) r.status.appendChild(make('span', 'sep', '·'));
+          r.status.appendChild(make('span', cls, text));
+        });
+      }
+      // Visible solo si hay que hacer algo (pausar/cancelar en la consola); lo demás va en tooltip
+      const noteText = !item.task && !item.done ? item.note : '';
+      if (item.task) r.pct.title = item.note || '';
+      setText(r.note, noteText || '');
+      r.note.hidden = !noteText;
+
+      const b = r.btns;
+      if (b.pause) {
+        const live = !item.done && !item.error;
+        b.pause.hidden = !live;
+        b.resume.hidden = !live;
+        b.cancel.hidden = !live;
+        b.forget.hidden = live;
+      }
+    }
+
+    // Un envío completado se ve «Completado» unos segundos y luego sale solo de «Enviando ahora»
+    const DONE_LINGER_MS = 10000;
+    const doneSince = new Map();   // clave de tarjeta -> momento en que se vio completada
+    const forgottenTasks = new Set();
+
+    function renderNow() {
+      const now = Date.now();
+      const items = collectNowItems().filter((item) => {
+        // Si RPI no responde pero el archivo ya quedó marcado como enviado, cuenta como completado
+        if (item.error && item.path && state.sent[item.path]) { item.done = true; item.error = null; }
+        if (!item.done) return true;
+        if (!doneSince.has(item.key)) doneSince.set(item.key, now);
+        markSent(item.path, item.size);
+        if (now - doneSince.get(item.key) < DONE_LINGER_MS) return true;
+        // Pasado el tiempo, la tarea se quita de la lista local sin avisar (ya quedó en «Enviados»)
+        if (item.task && !forgottenTasks.has(item.key)) {
+          forgottenTasks.add(item.key);
+          postJson('/api/ps4/task_action', { task_id: item.task.task_id, action: 'forget' }).catch(() => {});
+        }
+        return false;
+      });
+      const activeCount = items.filter((i) => i.active).length;
+      setText(el.taskCount, activeCount > 1 ? `${activeCount} en curso` : '');
+      // Sin envíos la sección no se muestra
+      el.nowSection.hidden = items.length === 0;
+
+      if (items.length === 0) {
+        nowCards.forEach((c) => c.remove());
+        nowCards.clear();
+        return;
+      }
+
+      const keep = new Set(items.map((i) => i.key));
+      nowCards.forEach((c, k) => { if (!keep.has(k)) { c.remove(); nowCards.delete(k); } });
+      // En curso primero, luego en espera, luego terminados o con error
+      items.sort((a, b) => (Number(b.active) - Number(a.active)) || (Number(a.done || !!a.error) - Number(b.done || !!b.error)));
+      items.forEach((item) => {
+        let card = nowCards.get(item.key);
+        if (!card) { card = buildNowCard(item); nowCards.set(item.key, card); }
+        updateNowCard(card, item);
+      });
+      const current = [...el.nowList.children].map((n) => [...nowCards.entries()].find(([, c]) => c === n)?.[0]);
+      const wanted = items.map((i) => i.key);
+      if (current.join('\n') !== wanted.join('\n')) wanted.forEach((k) => el.nowList.appendChild(nowCards.get(k)));
+    }
+
+    function scheduleTasksPoll() {
+      if (state.tasksTimer) clearTimeout(state.tasksTimer);
+      const hasLocalActivity = state.localTransfers.some((t) => t.active);
+      const hasTrackedTasks = state.tasks.length > 0;
+      const delay = hasLocalActivity ? 1000 : (hasTrackedTasks ? 3000 : 2500);
+      state.tasksTimer = setTimeout(async () => {
+        // Durante transferencias activas leemos solo el servidor local (/api/transfers)
+        // para no saturar ni colgar el puerto 12800 de Remote Package Installer en la PS4.
+        const needsRpiCheck = hasTrackedTasks && !hasLocalActivity && (Date.now() - (state.lastRpiPollAt || 0) >= 15000);
+        if (needsRpiCheck) {
+          await loadTasks();
+        } else {
+          await loadLocalTransfersOnly();
+        }
+        scheduleTasksPoll();
+      }, delay);
+    }
+
+    /* ---------------- eventos ---------------- */
+    el.btnSaveConfig.addEventListener('click', () => saveConfig(false));
+    el.btnPing.addEventListener('click', () => pingPs4(true));
+    el.btnBannerRetry.addEventListener('click', () => pingPs4(true));
+    el.btnBannerConn.addEventListener('click', () => toggleConnection(true));
+    el.btnAddFolder.addEventListener('click', () => changeFolder('add', el.folderInput.value.trim()));
+    el.folderInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') changeFolder('add', el.folderInput.value.trim()); });
+    el.searchInput.addEventListener('input', renderFiles);
+    el.guidePkgName.addEventListener('input', updateGuideCommands);
+    el.guideTaskId.addEventListener('input', updateGuideCommands);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !el.connection.hidden && !el.confirmDialog.open && !el.addDialog.open) { toggleConnection(false); el.ps4Pill.focus(); }
+    });
+
+    /* ---------------- ventana del +: soltar .pkg y enviarlos ---------------- */
+    // El navegador solo entrega nombre y tamaño de lo que se suelta; el servidor busca el archivo
+    // en las carpetas de la biblioteca y, si no aparece, se pide la carpeta una vez.
+    const dropItems = new Map();   // nombre -> { name, size, dir, st, cls }
+
+    function openAddDialog() {
+      if (el.addDialog.open) return;
+      dropItems.clear();
+      renderDropList();
+      el.askDir.hidden = true;
+      el.addDialog.showModal();
+      el.dropZone.focus();
+    }
+
+    function setDropItem(name, st, cls = '') {
+      const it = dropItems.get(name);
+      if (!it) return;
+      it.st = st;
+      it.cls = cls;
+      renderDropList();
+    }
+
+    function renderDropList() {
+      el.dropList.replaceChildren();
+      dropItems.forEach((it) => {
+        const li = make('li');
+        const name = make('span', 'name', parseName(it.name).title);
+        name.title = it.name;
+        li.append(name, make('span', `st ${it.cls}`, it.st));
+        el.dropList.appendChild(li);
+      });
+    }
+
+    // Rutas que algunos exploradores sí entregan (text/uri-list con file://)
+    function droppedDirs(dt) {
+      const dirs = {};
+      try {
+        (dt.getData('text/uri-list') || '').split(/\r?\n/).forEach((line) => {
+          if (!line.startsWith('file://')) return;
+          const full = decodeURIComponent(new URL(line).pathname);
+          const i = full.lastIndexOf('/');
+          dirs[full.slice(i + 1)] = full.slice(0, i);
+        });
+      } catch { /* sin rutas: se buscará por nombre y tamaño */ }
+      return dirs;
+    }
+
+    function takeFiles(fileList, dirs = {}) {
+      const pkgs = [...fileList].filter((f) => /\.pkg$/i.test(f.name));
+      if (!pkgs.length) { toast('Solo se aceptan archivos .pkg.', 'error'); return; }
+      pkgs.forEach((f) => dropItems.set(f.name, { name: f.name, size: f.size, dir: dirs[f.name] || '', st: 'Buscando…', cls: '' }));
+      renderDropList();
+      resolveAndSend(pkgs.map((f) => dropItems.get(f.name)));
+    }
+
+    async function resolveAndSend(items, dir = '') {
+      el.askDir.hidden = true;
+      let data;
+      try {
+        data = await postJson('/api/resolve', { dir, files: items.map(({ name, size, dir: d }) => ({ name, size, dir: d })) });
+      } catch (err) {
+        items.forEach((it) => setDropItem(it.name, 'Error de red', 'err'));
+        return;
+      }
+      if (!data.ok) {
+        items.forEach((it) => setDropItem(it.name, 'No encontrado', 'err'));
+        askForDir(items, data.error);
+        return;
+      }
+      (data.added_folders || []).forEach((p) => toast(`Carpeta agregada a la biblioteca: ${p}`, 'ok'));
+
+      const missing = [];
+      // Todos a la vez: cada .pkg encontrado va de inmediato a Remote Package Installer
+      await Promise.all(data.results.map(async (r) => {
+        if (!r.found) { missing.push(dropItems.get(r.name)); setDropItem(r.name, 'No encontrado', 'err'); return; }
+        setDropItem(r.name, 'Enviando…');
+        try {
+          const res = await postJson('/api/ps4/install', {
+            dir: r.dir, filename: r.name, ps4_ip: el.ps4Ip.value.trim(), rpi_port: rpiPortValue(), pc_ip: el.pcIp.value.trim(),
+          });
+          if (res.ok) setDropItem(r.name, 'Enviándose a la PS4', 'ok');
+          else { setDropItem(r.name, 'Error', 'err'); toast(res.error || `No se pudo enviar ${r.name}.`, 'error'); }
+        } catch (err) {
+          setDropItem(r.name, 'Error de red', 'err');
+        }
+      }));
+      if (missing.length) askForDir(missing.filter(Boolean));
+      loadFiles();
+      loadTasks();
+    }
+
+    function askForDir(items, error = '') {
+      el.askDir._items = items;
+      const names = items.length === 1 ? parseName(items[0].name).title : `${items.length} archivos`;
+      setText(el.askDirText, error || `No encontré ${names} en tus carpetas. ¿En qué carpeta está?`);
+      el.askDir.hidden = false;
+      el.askDirInput.focus();
+    }
+
+    el.askDir.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const dir = el.askDirInput.value.trim();
+      const items = el.askDir._items || [];
+      if (!dir || !items.length) return;
+      items.forEach((it) => setDropItem(it.name, 'Buscando…'));
+      resolveAndSend(items, dir);
+    });
+
+    el.btnAdd.addEventListener('click', openAddDialog);
+    el.addClose.addEventListener('click', () => el.addDialog.close());
+    el.dropZone.addEventListener('click', () => el.fileInput.click());
+    el.dropZone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.fileInput.click(); } });
+    el.fileInput.addEventListener('change', () => { takeFiles(el.fileInput.files); el.fileInput.value = ''; });
+    ['dragenter', 'dragover'].forEach((t) => el.dropZone.addEventListener(t, (e) => { e.preventDefault(); el.dropZone.classList.add('is-over'); }));
+    ['dragleave', 'drop'].forEach((t) => el.dropZone.addEventListener(t, () => el.dropZone.classList.remove('is-over')));
+    el.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      takeFiles(e.dataTransfer.files, droppedDirs(e.dataTransfer));
+    });
+    // Arrastrar archivos sobre cualquier parte de la página abre la ventana
+    document.addEventListener('dragenter', (e) => {
+      if ([...(e.dataTransfer?.types || [])].includes('Files')) openAddDialog();
+    });
+    document.addEventListener('dragover', (e) => e.preventDefault());
+    document.addEventListener('drop', (e) => e.preventDefault());
+
+    async function init() {
+      await loadStatus();
+      await loadFiles();
+      await loadTasks();
+      scheduleTasksPoll();
+      setInterval(loadFiles, 3000);
+    }
+
+    init();
+  </script>
+</body>
+</html>
